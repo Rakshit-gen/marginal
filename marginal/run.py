@@ -2,6 +2,7 @@
 
     python -m marginal.run all --users 100000
     python -m marginal.run simulate|ingest|features|train|evaluate --data data
+    python -m marginal.run control --budget-total 2750000 --period-end 2026-12-31
 
 Every number in reports/results.json is written by `evaluate`.
 """
@@ -12,6 +13,7 @@ import argparse
 import json
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -353,8 +355,18 @@ def log_mlflow(res: dict, out: Path, timings: dict) -> None:
         mlflow.log_artifact(str(out / "results.json"))
 
 
+def stage_control(args) -> dict:
+    """Nightly: decision and outcome logs -> control.json (lambda, approval scales)."""
+    from marginal import control
+
+    if args.budget_total is None or args.period_end is None:
+        raise SystemExit("control needs --budget-total and --period-end")
+    return control.run(args.data.parent / "artifacts", args.budget_total, datetime.fromisoformat(args.period_end))
+
+
 STAGES = {"simulate": stage_simulate, "ingest": stage_ingest, "features": stage_features,
-          "train": stage_train, "evaluate": stage_evaluate}
+          "train": stage_train, "evaluate": stage_evaluate, "control": stage_control}
+PIPELINE = ["simulate", "ingest", "features", "train", "evaluate"]
 
 
 def main(argv=None) -> dict:
@@ -369,9 +381,11 @@ def main(argv=None) -> dict:
     ap.add_argument("--source", choices=["parquet", "kafka"], default="parquet")
     ap.add_argument("--kafka", default="localhost:9092")
     ap.add_argument("--no-mlflow", action="store_true")
+    ap.add_argument("--budget-total", type=float, help="control: incentive budget for the period, rupees")
+    ap.add_argument("--period-end", help="control: end of the budget period, ISO date")
     args = ap.parse_args(argv)
     timings: dict = {}
-    names = list(STAGES) if args.stage == "all" else [args.stage]
+    names = PIPELINE if args.stage == "all" else [args.stage]
     res = {}
     for n in names:
         res = _timed(timings, f"stage_{n}", STAGES[n], args)
