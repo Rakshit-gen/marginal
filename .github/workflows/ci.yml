@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: astral-sh/setup-uv@v5
+      - run: uv venv -p 3.12 && uv pip install -e ".[pipeline,dev]"
+      - run: uv run ruff check marginal dags tests
+      - run: uv run pytest -q
+      - name: smoke run, 5k users
+        env:
+          MLFLOW_DISABLE_AGENT_HINT: "1"
+        run: uv run python -m marginal.run all --users 5000 --data /tmp/m/data --out /tmp/m/reports --no-mlflow
+      - name: validate k8s manifests
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary k8s/*.yaml
