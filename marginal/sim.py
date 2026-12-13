@@ -12,7 +12,9 @@ A small share of accounts are reward abusers: new installs, several accounts
 on one device, take every cashback and cancel inside the cooling-off window,
 so the platform pays the incentive and loses the commission.
 
-Time runs over 150 days. Offers are logged in two periods:
+Time runs over 150 days. Offers are logged in four rounds:
+  H1, H2 (days 50-90) earlier offers from the same rules; they are never trained
+                    on, but they give each user a response history
   A (days 90-120)   training period
   B (days 120-150)  temporal holdout, with drift: a gold price shock cuts gold
                     demand, festive spending raises loan need, and lender_a
@@ -73,6 +75,7 @@ NONE_OF = np.array([ACTIONS.index((p, q, "none")) for p, q, _ in ACTIONS])  # sa
 class Config:
     n_users: int = 100_000
     history_days: int = 150
+    history: tuple[tuple[int, int], ...] = ((50, 70), (70, 90))  # earlier offer rounds, logged the same way
     period_a: tuple[int, int] = (90, 120)
     period_b: tuple[int, int] = (120, 150)
     label_day: int = 130  # day the training labels are read
@@ -437,7 +440,9 @@ def simulate(cfg: Config, out: Path) -> dict:
     n = cfg.n_users
     rows, truth = [], []
     last = np.full(n, -1e9)
-    for name, (lo, hi) in [("A", cfg.period_a), ("B", cfg.period_b)]:
+    per.update({f"H{i + 1}": per["A"] for i in range(len(cfg.history))})
+    rounds = [(f"H{i + 1}", w) for i, w in enumerate(cfg.history)] + [("A", cfg.period_a), ("B", cfg.period_b)]
+    for name, (lo, hi) in rounds:
         day = rng.uniform(lo, hi, size=n)
         fatigued = day - last < 14
         is_rand = rng.random(n) < cfg.random_slice

@@ -8,7 +8,8 @@ def test_simulation_is_consistent(tmp_path):
     stats = sim.simulate(sim.Config(n_users=3000, seed=1), tmp_path)
     imps = pd.read_parquet(tmp_path / "raw" / "impressions.parquet")
     truth = dict(np.load(tmp_path / "truth" / "impressions.npz"))
-    assert len(imps) == 2 * 3000 == truth["margin"].shape[0]
+    rounds = len(sim.Config().history) + 2
+    assert len(imps) == rounds * 3000 == truth["margin"].shape[0]
     assert (imps["impression_id"] == np.arange(len(imps))).all()
     # outcomes follow the funnel
     assert not (imps["approved"] & ~imps["applied"]).any()
