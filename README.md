@@ -151,6 +151,17 @@ What it shows:
 - Recalibration fixes the approval predictions the gate relies on. On chosen offers, lender_a goes from 0.82 predicted against 0.62 true to 0.58 against 0.61, and issuer_a from 0.71 against 0.51 to 0.53 against 0.51. Declines drop 15% (17.7 to 15.1 per 1k) for no loss of profit.
 - Recalibration alone underspends (0.92x): lower approval means lower predicted conversions, so the same λ buys less. The two controls have to run together.
 
+### Closing the loop in serving
+
+The same estimators run in production, so the replay grades the code that actually runs, not a copy of it:
+
+1. Every `/offer` response carries a `decision_id`, and the API appends the decision (action, predicted spend, raw predicted approval) to `artifacts/log/decisions-<pod>.jsonl`.
+2. Partners and the payments side report back through `POST /outcome` with `applied`, `converted` (with the incentive paid) or `declined`, appended to `outcomes-<pod>.jsonl`.
+3. Each night, `python -m marginal.run control --budget-total ... --period-end ...` (Airflow DAG `marginal_control`, or the `marginal-control` CronJob) computes per-product spend corrections and per-partner approval scales from what has landed, forecasts the remaining traffic from the decision rate so far, re-solves λ on the last 3 days of users, and writes `control.json` atomically.
+4. The API reloads `control.json` on the next request after it changes. It applies λ and scores credit offers on the corrected approval, so the gate uses it too. It exports the scales as `marginal_approval_scale`.
+
+`tests/test_api.py` runs this loop: serve 40 offers, report every credit application as declined, and run the job one day in (scale stays above 0.9: few approvals were due yet, so 40 declines carry little evidence) and again 40 days in (scale drops under 0.6). The API then stops offering that partner. On 23,401 decisions logged by the k6 runs against the 100k bundle, the job takes 3.0 s.
+
 ### Winner's curse: does pessimism pay?
 
 The allocator picks what the model is most optimistic about, so predicted profit on chosen actions runs about 15% above the truth. A standard fix is to score with the mean of several fits minus κ standard deviations. Here the component models were refit on four 80% subsamples of training users (14 s), all five fits scored every action, and κ was chosen on period A:
@@ -217,6 +228,7 @@ The test picks ₹99, which is the true best price, but every interval crosses z
 | Profit vs propensity targeting, same budget | +14% (₹376 vs ₹330) | same run | 2026-12-13 |
 | Profit vs old rules, same budget | 3.0x (₹376 vs ₹124) | same run | 2026-12-13 |
 | Incentive spend to abusers | 10.3% vs 41.5% for propensity | same run | 2026-12-13 |
+| Nightly control job, 23,401 logged decisions | 3.0 s | `control.run` on the k6 decision log, 100k bundle | 2026-12-13 |
 | Greedy vs LP bound | 0.006% under | 3,000 users, OR-Tools GLOP | 2026-12-13 |
 | Mid-period budget cut, fixed λ vs nightly re-solve | 1.34x vs 1.02x of budget | online replay of period B, 5 seeds | 2026-12-13 |
 | Declines with approval recalibration | 17.7 to 15.1 per 1k, profit ₹374.6 to ₹375.8 | same replay, unchanged budget | 2026-12-13 |
@@ -225,22 +237,23 @@ The test picks ₹99, which is the true best price, but every interval crosses z
 | Stage times | simulate 9 s, bronze 22 s, features 23 s, train 52 s (EconML 34 s, 4 extra fits 14 s), evaluate 206 s (ensemble scoring 45 s) | same run | 2026-12-13 |
 | Kafka replay, 9.08M events | 350 s (about 26k msg/s, one kafka-python producer) | `python -m marginal.run ingest --source kafka`, local single broker, 4 partitions per topic | 2026-12-13 |
 | Kafka to bronze Delta | 70 s for 9.08M rows, counts match raw exactly | Spark Structured Streaming, availableNow trigger | 2026-12-13 |
-| /offer latency, 1 client | p50 3.8 ms, p95 4.3 ms, p99 5.9 ms, 251 req/s | `k6 run -e VUS=1 -e ITER=3000 scripts/offer.k6.js`, 1 uvicorn worker, local | 2026-12-13 |
-| /offer under load, 16 clients | p50 59 ms, p95 79 ms, p99 102 ms, 266 req/s, 0 errors | `k6 run -e VUS=16 -e ITER=10000 scripts/offer.k6.js`, 1 worker, two runs agreed within 1% | 2026-12-13 |
+| /offer latency, 1 client | p50 4.3 ms, p95 4.6 ms, p99 5.3 ms, 227 req/s | `k6 run -e VUS=1 -e ITER=3000 scripts/offer.k6.js`, 1 uvicorn worker, local | 2026-12-13 |
+| /offer under load, 16 clients | p50 64 ms, p95 86 to 88 ms, p99 103 to 106 ms, 243 to 246 req/s, 0 errors | `k6 run -e VUS=16 -e ITER=10000 scripts/offer.k6.js`, 1 worker, two runs | 2026-12-13 |
 
 One earlier 16-client k6 run had a single request stall until k6's 10-minute limit; it did not reproduce in two reruns with a 5 s request timeout, and the cause is not known.
 
-Single-request scoring is 2.6 ms in process. Before the model calls were batched (one stacked predict per model instead of 44 small ones, identical outputs), the same 1-client test gave p50 57 ms and 17 req/s.
+Decision logging and approval repricing added about 0.5 ms per request (p50 was 3.8 ms and 251 req/s before them). Single-request scoring was 2.6 ms in process before that change. Before the model calls were batched (one stacked predict per model instead of 44 small ones, identical outputs), the same 1-client test gave p50 57 ms and 17 req/s.
 
 ## Status
 
-Works and tested: the simulator, Kafka and parquet ingest, Spark features, all models, the five-strategy benchmark, OPE and the overlap study, the program analyses, the API with metrics, the Airflow DAG (`airflow dags test` passes all six tasks on 5k users), the k8s manifests (`kubeconform -strict` passes) and the Prometheus rules (`promtool` passes). 16 tests.
+Works and tested: the simulator, Kafka and parquet ingest, Spark features, all models, the five-strategy benchmark, OPE and the overlap study, the program analyses, the API with metrics, the serving feedback loop, the Airflow DAGs (`airflow dags test` passes all six retrain tasks on 5k users; the control DAG is parsed and registered), the k8s manifests (`kubeconform -strict` passes on all 7 resources) and the Prometheus rules (`promtool` passes). 17 tests.
 
 Not done or known weak:
 
 - The Docker image and k8s manifests are validated but have not been run on a cluster; there is no Docker on the build machine.
 - Prometheus counters are per process, so the image runs one uvicorn worker per pod and the HPA scales pods.
-- The pacing and recalibration controllers are tested in replay, not wired into the API. The API reads λ from the bundle; a nightly job writing λ and per-partner approval scales into it is the missing piece.
+- The feedback loop has run on synthetic outcomes in tests and on k6 traffic, never on real partner callbacks. The traffic forecast assumes a steady decision rate, so a launch-day spike would make it overestimate remaining traffic until the rate settles.
+- Decision logs are append-only JSONL files on a shared volume. At real volume they belong on a Kafka topic, consumed by the control job.
 - Predicted profit on chosen actions still runs about 15% high. Pessimistic scoring did not fix that profitably here (see above).
 - LightGBM does not beat logistic regression on apply prediction here.
 - The pipeline image used by the CronJob is not written; the CronJob assumes it.
