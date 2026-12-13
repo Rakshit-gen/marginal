@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+data/
+reports/mlruns/
+mlflow.db
+mlruns/
+spark-warehouse/
+metastore_db/
+derby.log
+.pytest_cache/
+.ruff_cache/
+artifacts/
