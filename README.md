@@ -167,3 +167,35 @@ On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,6
 | ₹149 / month | 14.3% | ₹34 (−42 to 111) | ₹42 |
 
 The test picks ₹99, which is the true best price, but every interval crosses zero at this sample size: it would need roughly 4x the users per arm to call a winner. Users that free membership moves most are not the ones who would pay: the rank correlation between estimated free-arm uplift and willingness to pay is −0.10.
+
+## Measured vs Claimed
+
+| Claim | Value | How measured | Date |
+|---|---|---|---|
+| Profit vs uplift-on-conversion, same budget | +8% (₹376 vs ₹348 per user) | period B temporal holdout, 30k users, true expected values, `python -m marginal.run all --users 100000` | 2026-12-13 |
+| Profit vs propensity targeting, same budget | +14% (₹376 vs ₹330) | same run | 2026-12-13 |
+| Profit vs old rules, same budget | 3.0x (₹376 vs ₹124) | same run | 2026-12-13 |
+| Incentive spend to abusers | 10.3% vs 41.5% for propensity | same run | 2026-12-13 |
+| Greedy vs LP bound | 0.006% under | 3,000 users, OR-Tools GLOP | 2026-12-13 |
+| End-to-end pipeline, 100k users | 218 s wall, 2.4 GB peak RSS | `/usr/bin/time -l python -m marginal.run all --users 100000`, parquet ingest, Apple M4 | 2026-12-13 |
+| Stage times | simulate 8 s, bronze 21 s, features 19 s, train 37 s (EconML 33 s), evaluate 128 s | same run | 2026-12-13 |
+| Kafka replay, 9.08M events | 350 s (about 26k msg/s, one kafka-python producer) | `python -m marginal.run ingest --source kafka`, local single broker, 4 partitions per topic | 2026-12-13 |
+| Kafka to bronze Delta | 70 s for 9.08M rows, counts match raw exactly | Spark Structured Streaming, availableNow trigger | 2026-12-13 |
+| /offer latency, 1 client | p50 3.8 ms, p95 4.3 ms, p99 5.9 ms, 251 req/s | `k6 run -e VUS=1 -e ITER=3000 scripts/offer.k6.js`, 1 uvicorn worker, local | 2026-12-13 |
+| /offer under load, 16 clients | p50 59 ms, p95 79 ms, p99 102 ms, 266 req/s, 0 errors | `k6 run -e VUS=16 -e ITER=10000 scripts/offer.k6.js`, 1 worker, two runs agreed within 1% | 2026-12-13 |
+
+One earlier 16-client k6 run had a single request stall until k6's 10-minute limit; it did not reproduce in two reruns with a 5 s request timeout, and the cause is not known.
+
+Single-request scoring is 2.6 ms in process. Before the model calls were batched (one stacked predict per model instead of 44 small ones, identical outputs), the same 1-client test gave p50 57 ms and 17 req/s.
+
+## Status
+
+Works and tested: the simulator, Kafka and parquet ingest, Spark features, all models, the five-strategy benchmark, OPE and the overlap study, the program analyses, the API with metrics, the Airflow DAG (`airflow dags test` passes all six tasks on 5k users), the k8s manifests (`kubeconform -strict` passes) and the Prometheus rules (`promtool` passes). 14 tests.
+
+Not done or known weak:
+
+- The Docker image and k8s manifests are validated but have not been run on a cluster; there is no Docker on the build machine.
+- Prometheus counters are per process, so the image runs one uvicorn worker per pod and the HPA scales pods.
+- The allocator trusts predicted spend and approval, which run high on the actions it picks. Shrinking predictions toward the logged average, or setting λ from off-policy estimates, would be the next step.
+- LightGBM does not beat logistic regression on apply prediction here.
+- The pipeline image used by the CronJob is not written; the CronJob assumes it.
