@@ -76,9 +76,12 @@ def load_frame(data: Path) -> pd.DataFrame:
 
 
 def split(df: pd.DataFrame):
+    """Train on every logged round up to period A for 70% of users (older rounds
+    triple the rows the response models see); hold out the other 30% in A and B."""
     held = (df["user_id"] % 10) >= 7
     a, b = df["period"] == "A", df["period"] == "B"
-    return (df[a & ~held].reset_index(drop=True), df[a & held].reset_index(drop=True), df[b & held].reset_index(drop=True))
+    train = (a | df["period"].str.startswith("H")) & ~held
+    return (df[train].reset_index(drop=True), df[a & held].reset_index(drop=True), df[b & held].reset_index(drop=True))
 
 
 def stage_train(args) -> dict:
@@ -124,6 +127,25 @@ def policy_truth(choice: np.ndarray, truth: dict, rows: np.ndarray, types: pd.Da
         t = np.array([("abuser" if types["abuser"].iat[i] else types[f"type_{prod[i]}"].iat[i]) for i in range(len(k))])
         out["spend_by_type"] = {ty: float(spend[t == ty].sum() / max(spend.sum(), 1e-9)) for ty in TYPES + ["abuser"]}
     return out
+
+
+def regret_decomposition(sc: decide.Scores, truth: dict, rows: np.ndarray, budget: float, gate: float) -> dict:
+    """True profit regained by replacing each predicted component with the truth."""
+    T = {"apply": truth["p_apply"][rows], "approve": truth["p_approve"][rows], "keep": truth["p_keep"][rows],
+         "rev": truth["rev"][rows], "cost": truth["redeem"][rows] * truth["face"][rows]}
+    P = {"apply": sc.p_apply, "approve": sc.p_approve, "keep": sc.keep, "rev": sc.rev, "cost": sc.cost}
+    credit = np.array([a[0] in CREDIT for a in ACTIONS])
+
+    def value(true_keys) -> float:
+        c = {k: (T if k in true_keys else P)[k].astype(float) for k in P}
+        conv = c["apply"] * c["approve"]
+        profit = conv * (c["keep"] * c["rev"] - c["cost"]) - c["apply"] * (1 - c["approve"]) * sim.REJECTION_PENALTY
+        ok = sc.ok & ~(credit & (c["approve"] < gate))
+        ch = decide.allocate(np.where(ok, profit, -np.inf), conv * c["cost"], budget).choice
+        return policy_truth(ch, truth, rows)["net_profit_per_user"]
+
+    base = value(set())
+    return {"model": base, **{f"true_{k}": value({k}) - base for k in P}, "all_true": value(set(P)) - base}
 
 
 def five_policies(sc: decide.Scores, budget: float) -> dict:
@@ -225,6 +247,13 @@ def stage_evaluate(args) -> dict:
         res["policies"][name] = block
         if name == "period_A_holdout":
             sc_a, al_a, pols_a = sc, al, pols
+
+    # ---- where the regret comes from: swap one predicted component for the truth,
+    # re-allocate at the same budget, and see how much true profit comes back
+    res["regret_decomposition"] = {}
+    for name, d, rows in [("period_A_holdout", hold_a, rows_a), ("period_B_temporal", hold_b, rows_b)]:
+        sc = sc_a if name == "period_A_holdout" else decide.score(d, models, up(best), best, args.gate, args.cooldown)
+        res["regret_decomposition"][name] = regret_decomposition(sc, truth, rows, budget_pu * len(d), args.gate)
 
     # ---- winner's curse: score with every bootstrap fit, allocate on mean - kappa * sd.
     # kappa is picked on period A, then tested on period B.
