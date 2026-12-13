@@ -1,0 +1,45 @@
+[project]
+name = "marginal"
+version = "0.1.0"
+description = "Budgeted incentive allocation by incremental profit, for a multi-product finance marketplace"
+requires-python = ">=3.12"
+license = "MIT"
+# what serving needs; the batch pipeline adds the [pipeline] extra
+dependencies = [
+    "numpy>=2.2",
+    "pandas>=2.2",
+    "pyarrow>=18",
+    "scikit-learn>=1.6",
+    "lightgbm>=4.5",
+    "econml>=0.16",
+    "joblib>=1.4",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "prometheus-client>=0.21",
+]
+
+[project.optional-dependencies]
+pipeline = [
+    "pyspark==4.0.1",
+    "delta-spark==4.0.0",
+    "kafka-python>=2.0",
+    "mlflow>=3.0",
+    "ortools>=9.12",
+]
+dev = ["pytest>=8", "ruff>=0.8", "httpx>=0.28"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B905"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]
