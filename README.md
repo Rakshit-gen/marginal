@@ -152,3 +152,18 @@ As overlap shrinks, error grows for every weighted estimator. Clipping trades bi
 ### Optimiser check
 
 On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,630 in 0.05 s; SCIP integer optimum ₹1,479,488 in 0.34 s. The greedy is 0.006% under the LP bound. It lands ₹58 above SCIP's answer because SCIP stops at its default 0.01% optimality gap. `tests/test_decide.py` checks greedy against both solvers on random instances at four budget levels.
+
+### Loyalty programs
+
+**Points.** The usual pitch compares points users with the platform average: they hold 14.0% more products. Against non-users the gap is 23.8%. Most of it is selection, since active users earn points by being active. A cross-fitted doubly robust ATT gives 9.1% (IPW 8.9%); the planted truth is 8.1%. Redemption count is left out of the adjustment set because it is caused by the program.
+
+**Membership pricing.** Free membership alone does not show anyone would pay. The waitlist was randomised over five arms, about 4,900 users each, 90-day profit including fees minus value-back, against the no-offer control:
+
+| Arm | Take-up | Incremental profit / offer (95% CI) | True |
+|---|---|---|---|
+| Free | 85.0% | −₹58 (−134 to 18) | −₹39 |
+| ₹49 / month | 48.8% | −₹46 (−119 to 28) | ₹31 |
+| ₹99 / month | 24.6% | ₹43 (−36 to 123) | ₹43 |
+| ₹149 / month | 14.3% | ₹34 (−42 to 111) | ₹42 |
+
+The test picks ₹99, which is the true best price, but every interval crosses zero at this sample size: it would need roughly 4x the users per arm to call a winner. Users that free membership moves most are not the ones who would pay: the rank correlation between estimated free-arm uplift and willingness to pay is −0.10.
