@@ -1,0 +1,27 @@
+groups:
+  - name: marginal
+    rules:
+      - alert: DecisionLatencyHigh
+        expr: histogram_quantile(0.99, sum(rate(marginal_decision_seconds_bucket[5m])) by (le)) > 0.1
+        for: 10m
+        annotations:
+          summary: p99 decision latency above 100 ms
+      # The approval gate trusts predicted approval. If a lender tightens,
+      # realised approval falls below prediction and declines rise.
+      - alert: ApprovalBelowPrediction
+        expr: |
+          (sum by (partner) (increase(marginal_realised_approvals_total[1d])) / sum by (partner) (increase(marginal_realised_decisions_total[1d])))
+          < 0.8 * (sum by (partner) (increase(marginal_predicted_approvals_total[1d])) / sum by (partner) (increase(marginal_credit_offers_total[1d])))
+        for: 1h
+        annotations:
+          summary: "{{ $labels.partner }} approves well below what the model predicts; review the gate"
+      - alert: FeatureDrift
+        expr: max(marginal_feature_psi) > 0.25
+        for: 30m
+        annotations:
+          summary: a scoring feature drifted (PSI > 0.25) from training
+      - alert: SpendAboveBudget
+        expr: sum(rate(marginal_expected_spend_rupees_total[1h])) / sum(rate(marginal_decisions_total[1h])) > 1.2 * max(marginal_budget_per_decision_rupees)
+        for: 1h
+        annotations:
+          summary: expected incentive spend per decision is 20% over budget; lambda is stale
