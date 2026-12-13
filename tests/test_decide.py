@@ -70,3 +70,49 @@ def test_gate_blocks_low_approval_credit_only():
     ok = decide.allowed(X, p_ok, gate=0.35, cooldown_days=0)
     for k, (p, _, _) in enumerate(ACTIONS):
         assert ok[0, k] == (p not in ("personal_loan", "credit_card"))
+
+
+def test_reprice_matches_score_and_gates_on_corrected_approval():
+    class Fake:
+        def p_apply(self, X, p, a):
+            return np.full(len(X), 0.10 + (0.05 if a != "none" else 0.0))
+
+        def p_approve(self, X, p, q):
+            return np.full(len(X), 0.5)
+
+        def p_cancel(self, X, p, a):
+            return np.full(len(X), 0.1)
+
+        def amount(self, X, p):
+            return np.full(len(X), 100_000.0)
+
+    X = pd.DataFrame({"days_since_offer": [np.nan], **{f"holds_{p}": [0] for p in PRODUCTS}})
+    sc = decide.score(X, Fake(), None, gate=0.35)
+    profit, spend, _ = decide.reprice(sc, np.ones(len(ACTIONS)), gate=0.35)
+    np.testing.assert_allclose(profit, sc.profit)
+    np.testing.assert_allclose(spend, sc.spend)
+    profit, _, _ = decide.reprice(sc, np.full(len(ACTIONS), 0.6), gate=0.35)  # approval 0.3 < gate
+    credit = np.array([a[0] in ("personal_loan", "credit_card") for a in ACTIONS])
+    assert np.all(np.isinf(profit[0, credit])) and np.all(np.isfinite(profit[0, ~credit]))
+
+
+def test_pacing_pulls_spend_back_when_predictions_run_low():
+    from marginal import online
+
+    rng = np.random.default_rng(0)
+    n, K = 6000, len(ACTIONS)
+    p_app, p_ok = rng.uniform(0.05, 0.4, (n, K)), np.ones((n, K))
+    rev, cost = rng.uniform(100, 3000, (n, K)), rng.uniform(0, 600, (n, K))
+    cost[:, decide.NONE_OF] = 0.0
+    profit = p_app * (rev - cost)
+    sc = decide.Scores(profit, p_app * cost, p_app, p_app, p_ok, rev, np.ones((n, K)), cost, np.ones((n, K), bool))
+    truth = {"p_apply": p_app, "p_approve": p_ok, "p_conv": p_app, "redeem": np.ones((n, K)),
+             "face": 2.0 * cost, "margin": profit}  # true spend is twice what the model predicts
+    budget_pu = 0.1 * float(sc.spend.max(axis=1).mean())
+    lam0 = decide.allocate(profit, sc.spend, budget_pu * n).lam
+    day = np.sort(rng.uniform(0, 30, n))
+    rows = np.arange(n)
+    fixed = online.replay(sc, day, truth, rows, budget_pu, lam0, 0.0, pace=False, recalibrate=False)
+    paced = online.replay(sc, day, truth, rows, budget_pu, lam0, 0.0, pace=True, recalibrate=False)
+    assert fixed["spend_vs_budget"] > 1.3
+    assert abs(paced["spend_vs_budget"] - 1) < abs(fixed["spend_vs_budget"] - 1) / 2
