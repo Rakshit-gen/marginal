@@ -36,6 +36,9 @@ FEATURES = [
     "thin_file", "balance_to_income", "spend_to_income", "days_since_offer", "offers_seen",
     "rejections_seen", "products_held",
 ] + [f"holds_{p}" for p in PRODUCTS]
+HISTORY = [f"hist_{k}_{p}" for p in PRODUCTS for k in ("offers", "applied", "inc_offers", "inc_applied")]
+FEATURES += HISTORY + ["hist_inc_apply_rate", "hist_none_apply_rate"]  # rates stay NaN with no history
+APPLY_LAG_DAYS = 2  # an application is visible in the log this long after the offer
 
 COOLING_OFF = 15  # days after conversion in which a cancellation can happen
 LGB_CLF = dict(n_estimators=250, learning_rate=0.05, num_leaves=15, min_child_samples=80, subsample=0.8,

@@ -15,7 +15,7 @@ import pandas as pd
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from marginal.models import FEATURES
+from marginal.models import APPLY_LAG_DAYS, FEATURES, HISTORY
 from marginal.sim import PRODUCTS, Config
 
 SIM_START = Config().start.strftime("%Y-%m-%d %H:%M:%S")
@@ -60,6 +60,39 @@ def _window(events: DataFrame, spine: DataFrame, ts_col: str, days: int) -> Data
     )
 
 
+def offer_history(impressions: DataFrame, spine: DataFrame) -> DataFrame:
+    # Offer history from the platform's own log: fatigue, past rejections, and how
+    # the user responded to earlier offers, per product and with or without an
+    # incentive. Response type is the largest thing the other features cannot
+    # see, and past responses are the only real evidence of it. An application
+    # counts once it is APPLY_LAG_DAYS old; a rejection once the lender's
+    # decision is visible at as_of.
+    imp = impressions.select("user_id", F.col("ts").alias("imp_ts"), "product", "arm", "applied", "approved", "decision_ts")
+    prev = imp.join(spine, "user_id").where(F.col("imp_ts") < F.col("as_of"))
+    old = F.col("imp_ts") < F.col("as_of") - F.expr(f"INTERVAL {APPLY_LAG_DAYS} DAYS")
+    seen_app = F.col("applied") & old
+    inc = F.col("arm") != "none"
+    hist = []
+    for p in PRODUCTS:
+        is_p = F.col("product") == p
+        hist += [
+            F.sum(is_p.cast("int")).alias(f"hist_offers_{p}"),
+            F.sum((is_p & seen_app).cast("int")).alias(f"hist_applied_{p}"),
+            F.sum((is_p & inc).cast("int")).alias(f"hist_inc_offers_{p}"),
+            F.sum((is_p & inc & seen_app).cast("int")).alias(f"hist_inc_applied_{p}"),
+        ]
+    return prev.groupBy("key").agg(
+        F.min(F.datediff(F.col("as_of"), F.col("imp_ts"))).alias("days_since_offer"),
+        F.count("*").alias("offers_seen"),
+        F.sum((F.col("applied") & ~F.col("approved") & (F.col("decision_ts") < F.col("as_of"))).cast("int")).alias("rejections_seen"),
+        # rates only over offers old enough for an application to show
+        F.avg(F.when(inc & old, F.col("applied").cast("double"))).alias("hist_inc_apply_rate"),
+        F.avg(F.when(~inc & old, F.col("applied").cast("double"))).alias("hist_none_apply_rate"),
+        *hist,
+    )
+
+
+
 def build_features(t: dict[str, DataFrame], spine: DataFrame) -> DataFrame:
     """spine columns: key, user_id, as_of. Returns one feature row per key."""
     tx = _window(t["transactions"], spine, "ts", 90)
@@ -96,15 +129,7 @@ def build_features(t: dict[str, DataFrame], spine: DataFrame) -> DataFrame:
     bur = t["bureau"].alias("b").join(spine.alias("s"), "user_id").where(F.col("b.pulled_at") <= F.col("s.as_of"))
     bur_f = bur.groupBy("key").agg(F.max_by("score", "pulled_at").alias("bureau_score"))
 
-    # Offer history from the platform's own log: fatigue and past rejections.
-    # A rejection only counts once the lender's decision is visible at as_of.
-    imp = t["impressions"].select("user_id", F.col("ts").alias("imp_ts"), "applied", "approved", "decision_ts")
-    prev = imp.join(spine, "user_id").where(F.col("imp_ts") < F.col("as_of"))
-    prev_f = prev.groupBy("key").agg(
-        F.min(F.datediff(F.col("as_of"), F.col("imp_ts"))).alias("days_since_offer"),
-        F.count("*").alias("offers_seen"),
-        F.sum((F.col("applied") & ~F.col("approved") & (F.col("decision_ts") < F.col("as_of"))).cast("int")).alias("rejections_seen"),
-    )
+    prev_f = offer_history(t["impressions"], spine)
 
     users = t["users"]
     feats = (
@@ -115,7 +140,8 @@ def build_features(t: dict[str, DataFrame], spine: DataFrame) -> DataFrame:
         .join(bur_f, "key", "left")
         .join(prev_f, "key", "left")
     )
-    zero_fill = ["txn_cnt_30d", "txn_cnt_90d", "spend_90d", "has_emi_90d", "sessions_30d", "sessions_90d", "redeems_90d", "offers_seen", "rejections_seen"]
+    zero_fill = ["txn_cnt_30d", "txn_cnt_90d", "spend_90d", "has_emi_90d", "sessions_30d", "sessions_90d", "redeems_90d",
+                 "offers_seen", "rejections_seen", *HISTORY]
     feats = feats.fillna(0, subset=zero_fill)
     # install age is static on the profile as of the simulation start; move it to as_of
     start = F.lit(SIM_START).cast("timestamp")
