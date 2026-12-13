@@ -30,3 +30,34 @@ spec:
             - name: work
               persistentVolumeClaim:
                 claimName: marginal-artifacts
+---
+# Nightly pacing and approval feedback: reads the API's decision log and writes
+# control.json next to the bundle. Edit the budget and period on each budget cycle.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: marginal-control
+spec:
+  schedule: "0 0 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: control
+              image: marginal-api:0.1.0
+              args: ["python", "-m", "marginal.run", "control", "--data", "/work/data",
+                     "--budget-total", "2750000", "--period-end", "2026-12-31"]
+              resources:
+                requests: {cpu: 500m, memory: 1Gi}
+                limits: {cpu: "1", memory: 2Gi}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+          volumes:
+            - name: work
+              persistentVolumeClaim:
+                claimName: marginal-artifacts

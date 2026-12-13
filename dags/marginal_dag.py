@@ -1,4 +1,5 @@
-"""Daily retrain: Kafka -> bronze -> gold features -> models -> evaluation and bundle.
+"""Daily retrain (Kafka -> bronze -> gold features -> models -> evaluation and bundle),
+and a separate nightly control run for pacing and approval feedback.
 
 Each task shells out to the project's own interpreter (MARGINAL_PYTHON), so
 Airflow and the Spark / EconML stack keep separate dependency sets. The
@@ -20,6 +21,8 @@ DATA = os.environ.get("MARGINAL_DATA", os.path.join(ROOT, "data"))
 OUT = os.environ.get("MARGINAL_OUT", os.path.join(ROOT, "reports"))
 USERS = os.environ.get("MARGINAL_USERS", "100000")
 SOURCE = os.environ.get("MARGINAL_SOURCE", "parquet")
+BUDGET_TOTAL = os.environ.get("MARGINAL_BUDGET_TOTAL", "2750000")
+PERIOD_END = os.environ.get("MARGINAL_PERIOD_END", "2026-12-31")
 
 
 def stage(name: str, extra: str = "") -> str:
@@ -47,3 +50,16 @@ with DAG(
     guard = BashOperator(task_id="beats_logged_rules", bash_command=GUARD)
 
     simulate >> ingest >> features >> train >> evaluate >> guard
+
+# Pacing and approval feedback: reads the API's decision and outcome logs and
+# writes control.json, which serving reloads. Kept apart from retraining so a
+# failed retrain never stops the budget from being paced.
+with DAG(
+    dag_id="marginal_control",
+    schedule="0 0 * * *",
+    start_date=datetime(2026, 12, 1),
+    catchup=False,
+    default_args={"retries": 2, "retry_delay": timedelta(minutes=5)},
+    tags=["marginal"],
+) as control_dag:
+    BashOperator(task_id="control", bash_command=stage("control", f"--budget-total {BUDGET_TOTAL} --period-end {PERIOD_END}"))
