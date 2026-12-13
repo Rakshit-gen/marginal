@@ -48,7 +48,9 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 15
           volumeMounts:
-            - {name: artifacts, mountPath: /artifacts, readOnly: true}
+            # the retrain job writes <volume>/artifacts; only the decision log is writable here
+            - {name: artifacts, mountPath: /artifacts, subPath: artifacts, readOnly: true}
+            - {name: artifacts, mountPath: /artifacts/log, subPath: artifacts/log}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
