@@ -90,7 +90,7 @@ What this shows:
 - Propensity targeting sends 41.5% of its incentive spend to abusers: they look like the most likely converters. Ranking by profit, with a cancellation model, cuts that to about 10%.
 - The unbudgeted profit policy earns more only by spending 3.2x the budget. Raising marginal's budget 4x reaches the same ₹458 (period A).
 - Most of the remaining regret is product and partner choice under ticket-size noise the features cannot see, not incentive targeting. The oracle knows each user's real loan ticket.
-- Realised spend runs about 5% over budget (₹29.0 vs ₹27.5) because predicted spend on chosen actions is optimistic.
+- Realised spend runs about 5% over budget (₹29.0 vs ₹27.5) because predicted spend on chosen actions is optimistic. Serving one request at a time with the period-A shadow price lands on budget instead; see the online replay below.
 
 ### Picking the uplift learner
 
@@ -124,6 +124,47 @@ Label maturity: credit-card approvals take up to 30 days. Counting every period-
 
 The gate drops credit offers whose predicted approval is under 0.35. On period A it cuts declines from 20.1 to 15.1 per 1,000 users for ₹5.6 of profit per user. It works on predictions, and predictions on chosen offers run high: the allocator picks the offers the model is most optimistic about. On issuer_a, chosen offers had 0.71 predicted approval and 0.51 true. When lender_a tightens in period B, its true approval on chosen offers drops from 0.73 to 0.62 while the model still says 0.82. Input features barely move (the largest PSI between training and period B is 0.015), so feature drift monitoring alone would miss it. The API exports predicted and realised approval per partner, and `ApprovalBelowPrediction` fires when realised falls under 80% of predicted.
 
+### Online: pacing and approval feedback
+
+Serving decides one request at a time with argmax(profit − λ·spend), and the batch numbers above assume a λ that already fits. `marginal/online.py` replays period B in time order, one day at a time. The policy only learns what has landed by the end of each day: cashback is paid at conversion and approvals land 1 to 30 days after the application. Four variants:
+
+- **fixed λ**: the shadow price from the period-A solve, never changed (what the API does today).
+- **paced**: each night, re-solve the exact allocation on the last 3 days of candidates, at the spend per user the remaining budget allows. Predicted spend is corrected per product by landed spend over the spend expected to have landed by now. The correction is per product because gold and SIPs land in 2 days and cards in 30, so a pooled ratio swings as the mix changes.
+- **recalibrated**: multiply each partner's predicted approval by landed approvals over the approvals expected to have landed by now, shrunk toward 1 with 30 pseudo-applications, and apply the gate to the corrected value.
+- **both**.
+
+Period B, 30,000 users, 5 seeds for the sampled outcomes (true expected values, ranges across seeds):
+
+| Scenario | Variant | Profit / user | Spend vs budget | Declines / 1k |
+|---|---|---|---|---|
+| Same budget | fixed λ | ₹374.6 | 1.00x | 17.7 |
+| | paced | ₹374.1 (372.9 to 376.9) | 1.02x | 18.0 |
+| | recalibrated | ₹373.8 (371.2 to 376.1) | 0.92x | 14.7 |
+| | paced + recalibrated | ₹375.8 (371.6 to 379.6) | 1.01x | 15.1 |
+| Budget halved from day 135 | fixed λ | ₹374.6 | 1.34x | 17.7 |
+| | paced | ₹364.8 | 1.02x | 17.7 |
+| | paced + recalibrated | ₹367.4 | 1.01x | 14.9 |
+
+What it shows:
+
+- With an unchanged budget, the period-A λ already lands on budget, and pacing changes nothing beyond noise. Its job is the case below: when the budget is cut mid-period, a fixed λ overspends by 34% and the nightly re-solve holds it to 1-2% over.
+- Recalibration fixes the approval predictions the gate relies on. On chosen offers, lender_a goes from 0.82 predicted against 0.62 true to 0.58 against 0.61, and issuer_a from 0.71 against 0.51 to 0.53 against 0.51. Declines drop 15% (17.7 to 15.1 per 1k) for no loss of profit.
+- Recalibration alone underspends (0.92x): lower approval means lower predicted conversions, so the same λ buys less. The two controls have to run together.
+
+### Winner's curse: does pessimism pay?
+
+The allocator picks what the model is most optimistic about, so predicted profit on chosen actions runs about 15% above the truth. A standard fix is to score with the mean of several fits minus κ standard deviations. Here the component models were refit on four 80% subsamples of training users (14 s), all five fits scored every action, and κ was chosen on period A:
+
+| κ | Period A profit | Period A predicted | Period B profit | Period B spend vs budget | Period B declines / 1k |
+|---|---|---|---|---|---|
+| single model | ₹396.8 | n/a | ₹376.5 | 1.05x | 18.0 |
+| 0 (mean of 5) | ₹398.4 | ₹459.1 | ₹378.5 | 1.09x | 12.1 |
+| 0.5 | ₹397.2 | ₹455.9 | ₹377.7 | 1.11x | 11.4 |
+| 1 | ₹395.3 | ₹446.9 | ₹376.9 | 1.12x | 10.6 |
+| 2 | ₹373.9 | ₹412.8 | ₹360.8 | 1.11x | 8.6 |
+
+Pessimism shrinks the optimism and the declines, but it does not pay: profit falls as κ grows, and period A picks κ = 0. Bagging alone adds about ₹2 per user while overspending more, so serving keeps the single model. An earlier version resampled with replacement and lost ₹15 per user: duplicated rows fell on both sides of the isotonic calibration split and every bootstrap model came out overconfident.
+
 ### Off-policy evaluation
 
 Each target policy agrees with the logged action on only 4.7% to 6.4% of the 30,000 rows, and weights reach 282, so the effective sample is 619 to 981.
@@ -151,7 +192,7 @@ As overlap shrinks, error grows for every weighted estimator. Clipping trades bi
 
 ### Optimiser check
 
-On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,630 in 0.05 s; SCIP integer optimum ₹1,479,488 in 0.34 s. The greedy is 0.006% under the LP bound. It lands ₹58 above SCIP's answer because SCIP stops at its default 0.01% optimality gap. `tests/test_decide.py` checks greedy against both solvers on random instances at four budget levels.
+On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,630 in 0.05 s; SCIP integer optimum ₹1,479,488 in 0.38 s. The greedy is 0.006% under the LP bound. It lands ₹58 above SCIP's answer because SCIP stops at its default 0.01% optimality gap. `tests/test_decide.py` checks greedy against both solvers on random instances at four budget levels.
 
 ### Loyalty programs
 
@@ -166,7 +207,7 @@ On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,6
 | ₹99 / month | 24.6% | ₹43 (−36 to 123) | ₹43 |
 | ₹149 / month | 14.3% | ₹34 (−42 to 111) | ₹42 |
 
-The test picks ₹99, which is the true best price, but every interval crosses zero at this sample size: it would need roughly 4x the users per arm to call a winner. Users that free membership moves most are not the ones who would pay: the rank correlation between estimated free-arm uplift and willingness to pay is −0.10.
+The test picks ₹99, which is the true best price, but every interval crosses zero at this sample size. With about 4,900 users per arm the smallest effect it can detect at 80% power is ₹105 to ₹114 per offer, and the true effects are ₹31 to ₹43. Detecting the ₹99 arm's true ₹43 against control would take about 33,000 users per arm, 7x the current sample; the ₹49 arm would take 55,000. Users that free membership moves most are not the ones who would pay: the rank correlation between estimated free-arm uplift and willingness to pay is −0.10.
 
 ## Measured vs Claimed
 
@@ -177,8 +218,11 @@ The test picks ₹99, which is the true best price, but every interval crosses z
 | Profit vs old rules, same budget | 3.0x (₹376 vs ₹124) | same run | 2026-12-13 |
 | Incentive spend to abusers | 10.3% vs 41.5% for propensity | same run | 2026-12-13 |
 | Greedy vs LP bound | 0.006% under | 3,000 users, OR-Tools GLOP | 2026-12-13 |
-| End-to-end pipeline, 100k users | 218 s wall, 2.4 GB peak RSS | `/usr/bin/time -l python -m marginal.run all --users 100000`, parquet ingest, Apple M4 | 2026-12-13 |
-| Stage times | simulate 8 s, bronze 21 s, features 19 s, train 37 s (EconML 33 s), evaluate 128 s | same run | 2026-12-13 |
+| Mid-period budget cut, fixed λ vs nightly re-solve | 1.34x vs 1.02x of budget | online replay of period B, 5 seeds | 2026-12-13 |
+| Declines with approval recalibration | 17.7 to 15.1 per 1k, profit ₹374.6 to ₹375.8 | same replay, unchanged budget | 2026-12-13 |
+| Membership users per arm for 80% power | 33,147 for ₹99 vs control (current 4,796) | observed variance, planted effect | 2026-12-13 |
+| End-to-end pipeline, 100k users | 317 s wall, 2.1 GB peak RSS | `/usr/bin/time -l python -m marginal.run all --users 100000`, parquet ingest, Apple M4 | 2026-12-13 |
+| Stage times | simulate 9 s, bronze 22 s, features 23 s, train 52 s (EconML 34 s, 4 extra fits 14 s), evaluate 206 s (ensemble scoring 45 s) | same run | 2026-12-13 |
 | Kafka replay, 9.08M events | 350 s (about 26k msg/s, one kafka-python producer) | `python -m marginal.run ingest --source kafka`, local single broker, 4 partitions per topic | 2026-12-13 |
 | Kafka to bronze Delta | 70 s for 9.08M rows, counts match raw exactly | Spark Structured Streaming, availableNow trigger | 2026-12-13 |
 | /offer latency, 1 client | p50 3.8 ms, p95 4.3 ms, p99 5.9 ms, 251 req/s | `k6 run -e VUS=1 -e ITER=3000 scripts/offer.k6.js`, 1 uvicorn worker, local | 2026-12-13 |
@@ -190,12 +234,13 @@ Single-request scoring is 2.6 ms in process. Before the model calls were batched
 
 ## Status
 
-Works and tested: the simulator, Kafka and parquet ingest, Spark features, all models, the five-strategy benchmark, OPE and the overlap study, the program analyses, the API with metrics, the Airflow DAG (`airflow dags test` passes all six tasks on 5k users), the k8s manifests (`kubeconform -strict` passes) and the Prometheus rules (`promtool` passes). 14 tests.
+Works and tested: the simulator, Kafka and parquet ingest, Spark features, all models, the five-strategy benchmark, OPE and the overlap study, the program analyses, the API with metrics, the Airflow DAG (`airflow dags test` passes all six tasks on 5k users), the k8s manifests (`kubeconform -strict` passes) and the Prometheus rules (`promtool` passes). 16 tests.
 
 Not done or known weak:
 
 - The Docker image and k8s manifests are validated but have not been run on a cluster; there is no Docker on the build machine.
 - Prometheus counters are per process, so the image runs one uvicorn worker per pod and the HPA scales pods.
-- The allocator trusts predicted spend and approval, which run high on the actions it picks. Shrinking predictions toward the logged average, or setting λ from off-policy estimates, would be the next step.
+- The pacing and recalibration controllers are tested in replay, not wired into the API. The API reads λ from the bundle; a nightly job writing λ and per-partner approval scales into it is the missing piece.
+- Predicted profit on chosen actions still runs about 15% high. Pessimistic scoring did not fix that profitably here (see above).
 - LightGBM does not beat logistic regression on apply prediction here.
 - The pipeline image used by the CronJob is not written; the CronJob assumes it.
