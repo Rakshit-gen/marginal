@@ -2091,6 +2091,424 @@
       }
     }
   },
+  "pessimistic": {
+    "period_A_holdout": {
+      "models": 5,
+      "mean_profit_sd_on_chosen": 133.74030763159308,
+      "kappa_0.0": {
+        "profit": 398.42302485034566,
+        "spend": 28.635139852301382,
+        "spend_vs_budget": 1.0417164814546043,
+        "predicted_profit": 459.07444631054574,
+        "declines_per_1k": 9.706172396422547
+      },
+      "kappa_0.5": {
+        "profit": 397.20677450968026,
+        "spend": 29.364118203678494,
+        "spend_vs_budget": 1.0682359525369889,
+        "predicted_profit": 455.86820194645185,
+        "declines_per_1k": 9.167418419908032
+      },
+      "kappa_1.0": {
+        "profit": 395.25900986577716,
+        "spend": 29.797633498139177,
+        "spend_vs_budget": 1.0840067861886375,
+        "predicted_profit": 446.9382810224544,
+        "declines_per_1k": 8.547479790893552
+      },
+      "kappa_2.0": {
+        "profit": 373.91292225804693,
+        "spend": 29.680677633830353,
+        "spend_vs_budget": 1.0797520539931011,
+        "predicted_profit": 412.77037013234167,
+        "declines_per_1k": 7.147892969964232
+      }
+    },
+    "period_B_temporal": {
+      "models": 5,
+      "mean_profit_sd_on_chosen": 136.85141471285715,
+      "kappa_0.0": {
+        "profit": 378.54212890320673,
+        "spend": 29.8856037815208,
+        "spend_vs_budget": 1.087207053222413,
+        "predicted_profit": 466.59754014073894,
+        "declines_per_1k": 12.055569125085427
+      },
+      "kappa_0.5": {
+        "profit": 377.74045156349797,
+        "spend": 30.410028755664452,
+        "spend_vs_budget": 1.1062850860753917,
+        "predicted_profit": 463.37386097222304,
+        "declines_per_1k": 11.443423546516138
+      },
+      "kappa_1.0": {
+        "profit": 376.94705251432737,
+        "spend": 30.841194959304673,
+        "spend_vs_budget": 1.1219704622563684,
+        "predicted_profit": 453.9092247387889,
+        "declines_per_1k": 10.605376882100336
+      },
+      "kappa_2.0": {
+        "profit": 360.7750056638487,
+        "spend": 30.394851216752535,
+        "spend_vs_budget": 1.1057329430611087,
+        "predicted_profit": 418.4445696992912,
+        "declines_per_1k": 8.589829904792714
+      }
+    },
+    "kappa_chosen_on_A": 0.0
+  },
+  "online_B": {
+    "same_budget": {
+      "fixed_lambda": {
+        "net_profit_per_user": 374.59857177734375,
+        "incentive_spend_per_user": 27.55834197998047,
+        "spend_vs_budget": 1.002543688062923,
+        "declines_per_1k": 17.74418067932129,
+        "lambda_end": 1.0548487230525423,
+        "profit_range": [
+          374.59857177734375,
+          374.59857177734375
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1436,
+            "predicted_approval": 0.7141672162406733,
+            "true_approval": 0.5107452273368835,
+            "scale": 1.0
+          },
+          "issuer_b": {
+            "offers": 681,
+            "predicted_approval": 0.6034762855279346,
+            "true_approval": 0.4163608253002167,
+            "scale": 1.0
+          },
+          "lender_a": {
+            "offers": 5714,
+            "predicted_approval": 0.8219021033406648,
+            "true_approval": 0.619205117225647,
+            "scale": 1.0
+          },
+          "lender_b": {
+            "offers": 3376,
+            "predicted_approval": 0.7065529673824966,
+            "true_approval": 0.6216325163841248,
+            "scale": 1.0
+          },
+          "lender_c": {
+            "offers": 315,
+            "predicted_approval": 0.6294464695122153,
+            "true_approval": 0.6495197415351868,
+            "scale": 1.0
+          }
+        }
+      },
+      "paced": {
+        "net_profit_per_user": 374.0740966796875,
+        "incentive_spend_per_user": 28.07506408691406,
+        "spend_vs_budget": 1.0213415129509744,
+        "declines_per_1k": 17.957065200805665,
+        "lambda_end": 1.2733346558018623,
+        "profit_range": [
+          372.8639221191406,
+          376.8828430175781
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1435,
+            "predicted_approval": 0.7122274824077679,
+            "true_approval": 0.5064791440963745,
+            "scale": 1.0
+          },
+          "issuer_b": {
+            "offers": 686,
+            "predicted_approval": 0.6031171180764163,
+            "true_approval": 0.41542115807533264,
+            "scale": 1.0
+          },
+          "lender_a": {
+            "offers": 5700,
+            "predicted_approval": 0.8220308911034143,
+            "true_approval": 0.6182106733322144,
+            "scale": 1.0
+          },
+          "lender_b": {
+            "offers": 3399,
+            "predicted_approval": 0.7060108221177837,
+            "true_approval": 0.6212135553359985,
+            "scale": 1.0
+          },
+          "lender_c": {
+            "offers": 317,
+            "predicted_approval": 0.6306288905863069,
+            "true_approval": 0.6457967162132263,
+            "scale": 1.0
+          }
+        }
+      },
+      "recalibrated": {
+        "net_profit_per_user": 373.775,
+        "incentive_spend_per_user": 25.28733558654785,
+        "spend_vs_budget": 0.9199268525135313,
+        "declines_per_1k": 14.694504928588866,
+        "lambda_end": 1.0548487230525423,
+        "profit_range": [
+          371.22283935546875,
+          376.12896728515625
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1227,
+            "predicted_approval": 0.5416537304367129,
+            "true_approval": 0.51006019115448,
+            "scale": 0.7616533304124938
+          },
+          "issuer_b": {
+            "offers": 668,
+            "predicted_approval": 0.5581715953046925,
+            "true_approval": 0.428517609834671,
+            "scale": 0.9073939383886561
+          },
+          "lender_a": {
+            "offers": 4597,
+            "predicted_approval": 0.5978067784732303,
+            "true_approval": 0.6132751703262329,
+            "scale": 0.7230896777559382
+          },
+          "lender_b": {
+            "offers": 3522,
+            "predicted_approval": 0.6634213420387571,
+            "true_approval": 0.6744682192802429,
+            "scale": 0.8688120976436515
+          },
+          "lender_c": {
+            "offers": 489,
+            "predicted_approval": 0.6588935945775026,
+            "true_approval": 0.6869559288024902,
+            "scale": 0.9847388753724906
+          }
+        }
+      },
+      "paced_recalibrated": {
+        "net_profit_per_user": 375.81688232421874,
+        "incentive_spend_per_user": 27.8357364654541,
+        "spend_vs_budget": 1.012635013295314,
+        "declines_per_1k": 15.105679130554199,
+        "lambda_end": 4.346121680634118,
+        "profit_range": [
+          371.6216735839844,
+          379.57623291015625
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1188,
+            "predicted_approval": 0.5310786715186677,
+            "true_approval": 0.5094459652900696,
+            "scale": 0.7489697587209255
+          },
+          "issuer_b": {
+            "offers": 674,
+            "predicted_approval": 0.5557990387577704,
+            "true_approval": 0.4281545579433441,
+            "scale": 0.9017342598098405
+          },
+          "lender_a": {
+            "offers": 4389,
+            "predicted_approval": 0.5816888781198866,
+            "true_approval": 0.6128403544425964,
+            "scale": 0.7037218342101961
+          },
+          "lender_b": {
+            "offers": 3685,
+            "predicted_approval": 0.6670916739955561,
+            "true_approval": 0.6831260323524475,
+            "scale": 0.8657721770418355
+          },
+          "lender_c": {
+            "offers": 521,
+            "predicted_approval": 0.6496426502938797,
+            "true_approval": 0.6847369074821472,
+            "scale": 0.9811118367953847
+          }
+        }
+      }
+    },
+    "budget_halved_from_day_135": {
+      "fixed_lambda": {
+        "net_profit_per_user": 374.59857177734375,
+        "incentive_spend_per_user": 27.55834197998047,
+        "spend_vs_budget": 1.3382118194388293,
+        "declines_per_1k": 17.74418067932129,
+        "lambda_end": 1.0548487230525423,
+        "profit_range": [
+          374.59857177734375,
+          374.59857177734375
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1436,
+            "predicted_approval": 0.7141672162406733,
+            "true_approval": 0.5107452273368835,
+            "scale": 1.0
+          },
+          "issuer_b": {
+            "offers": 681,
+            "predicted_approval": 0.6034762855279346,
+            "true_approval": 0.4163608253002167,
+            "scale": 1.0
+          },
+          "lender_a": {
+            "offers": 5714,
+            "predicted_approval": 0.8219021033406648,
+            "true_approval": 0.619205117225647,
+            "scale": 1.0
+          },
+          "lender_b": {
+            "offers": 3376,
+            "predicted_approval": 0.7065529673824966,
+            "true_approval": 0.6216325163841248,
+            "scale": 1.0
+          },
+          "lender_c": {
+            "offers": 315,
+            "predicted_approval": 0.6294464695122153,
+            "true_approval": 0.6495197415351868,
+            "scale": 1.0
+          }
+        }
+      },
+      "paced": {
+        "net_profit_per_user": 364.8499389648438,
+        "incentive_spend_per_user": 20.93276138305664,
+        "spend_vs_budget": 1.0164787437889902,
+        "declines_per_1k": 17.702381896972657,
+        "lambda_end": 9.672908533615923,
+        "profit_range": [
+          363.479248046875,
+          367.7625427246094
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1489,
+            "predicted_approval": 0.7062781847164978,
+            "true_approval": 0.5020630359649658,
+            "scale": 1.0
+          },
+          "issuer_b": {
+            "offers": 699,
+            "predicted_approval": 0.6049667532017842,
+            "true_approval": 0.42033249139785767,
+            "scale": 1.0
+          },
+          "lender_a": {
+            "offers": 5579,
+            "predicted_approval": 0.8219167555809461,
+            "true_approval": 0.615509569644928,
+            "scale": 1.0
+          },
+          "lender_b": {
+            "offers": 3457,
+            "predicted_approval": 0.7056130661966243,
+            "true_approval": 0.6203420758247375,
+            "scale": 1.0
+          },
+          "lender_c": {
+            "offers": 325,
+            "predicted_approval": 0.6287997162043346,
+            "true_approval": 0.6438291668891907,
+            "scale": 1.0
+          }
+        }
+      },
+      "recalibrated": {
+        "net_profit_per_user": 373.775,
+        "incentive_spend_per_user": 25.28733558654785,
+        "spend_vs_budget": 1.2279335072483177,
+        "declines_per_1k": 14.694504928588866,
+        "lambda_end": 1.0548487230525423,
+        "profit_range": [
+          371.22283935546875,
+          376.12896728515625
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1227,
+            "predicted_approval": 0.5416537304367129,
+            "true_approval": 0.51006019115448,
+            "scale": 0.7616533304124938
+          },
+          "issuer_b": {
+            "offers": 668,
+            "predicted_approval": 0.5581715953046925,
+            "true_approval": 0.428517609834671,
+            "scale": 0.9073939383886561
+          },
+          "lender_a": {
+            "offers": 4597,
+            "predicted_approval": 0.5978067784732303,
+            "true_approval": 0.6132751703262329,
+            "scale": 0.7230896777559382
+          },
+          "lender_b": {
+            "offers": 3522,
+            "predicted_approval": 0.6634213420387571,
+            "true_approval": 0.6744682192802429,
+            "scale": 0.8688120976436515
+          },
+          "lender_c": {
+            "offers": 489,
+            "predicted_approval": 0.6588935945775026,
+            "true_approval": 0.6869559288024902,
+            "scale": 0.9847388753724906
+          }
+        }
+      },
+      "paced_recalibrated": {
+        "net_profit_per_user": 367.39299926757815,
+        "incentive_spend_per_user": 20.87934989929199,
+        "spend_vs_budget": 1.0138851346776172,
+        "declines_per_1k": 14.92112102508545,
+        "lambda_end": 13.300805967370803,
+        "profit_range": [
+          363.06048583984375,
+          371.4686584472656
+        ],
+        "approval_by_partner_seed0": {
+          "issuer_a": {
+            "offers": 1241,
+            "predicted_approval": 0.5367424196088039,
+            "true_approval": 0.5119755268096924,
+            "scale": 0.7584097697081315
+          },
+          "issuer_b": {
+            "offers": 677,
+            "predicted_approval": 0.5501527643290602,
+            "true_approval": 0.42788293957710266,
+            "scale": 0.8939438738840312
+          },
+          "lender_a": {
+            "offers": 4367,
+            "predicted_approval": 0.5809222116030068,
+            "true_approval": 0.6103928089141846,
+            "scale": 0.7033935118694564
+          },
+          "lender_b": {
+            "offers": 3722,
+            "predicted_approval": 0.6690008713868753,
+            "true_approval": 0.6804702281951904,
+            "scale": 0.8715512226642941
+          },
+          "lender_c": {
+            "offers": 522,
+            "predicted_approval": 0.634720593170039,
+            "true_approval": 0.6815128922462463,
+            "scale": 0.9574684507702781
+          }
+        }
+      }
+    },
+    "batch_allocation": 376.4829596824914
+  },
   "sweeps": {
     "gate_0.0": {
       "profit": 402.3914858675125,
@@ -2141,15 +2559,15 @@
   "solver_check": {
     "rows": 3000,
     "greedy": 1479546.7215214118,
-    "greedy_seconds": 0.03002974996343255,
+    "greedy_seconds": 0.029794583097100258,
     "scip_mip": {
       "objective": 1479488.2548951958,
-      "seconds": 0.3430365000385791,
+      "seconds": 0.38301174994558096,
       "optimal": true
     },
     "glop_lp": {
       "objective": 1479630.246274509,
-      "seconds": 0.053872958989813924,
+      "seconds": 0.05558766704052687,
       "optimal": true
     }
   },
@@ -2556,7 +2974,9 @@
             -134.4678344157108,
             17.79129455092952
           ],
-          "true_incremental_profit_per_offer_90d": -39.48570742211758
+          "true_incremental_profit_per_offer_90d": -39.48570742211758,
+          "min_detectable_effect": 108.91920064401626,
+          "n_per_arm_for_80pct_power": 37178
         },
         {
           "arm": "49",
@@ -2568,7 +2988,9 @@
             -119.34888972921449,
             27.53192874555721
           ],
-          "true_incremental_profit_per_offer_90d": 31.417499455318335
+          "true_incremental_profit_per_offer_90d": 31.417499455318335,
+          "min_detectable_effect": 104.50451015871847,
+          "n_per_arm_for_80pct_power": 55112
         },
         {
           "arm": "99",
@@ -2580,7 +3002,9 @@
             -35.62525313129328,
             122.62115934741524
           ],
-          "true_incremental_profit_per_offer_90d": 43.255584585730034
+          "true_incremental_profit_per_offer_90d": 43.255584585730034,
+          "min_detectable_effect": 113.71658853296118,
+          "n_per_arm_for_80pct_power": 33147
         },
         {
           "arm": "149",
@@ -2592,7 +3016,9 @@
             -42.47357448312755,
             110.74808876099337
           ],
-          "true_incremental_profit_per_offer_90d": 41.81522372134253
+          "true_incremental_profit_per_offer_90d": 41.81522372134253,
+          "min_detectable_effect": 108.79008431529164,
+          "n_per_arm_for_80pct_power": 34034
         }
       ],
       "best_arm_estimated": "99",
@@ -2621,25 +3047,28 @@
     "abusers": 3007
   },
   "timings_s": {
-    "eval_models_A": 0.69,
-    "eval_models_B": 0.69,
-    "eval_uplift_A": 2.84,
-    "eval_uplift_B": 3.07,
-    "score_period_A_holdout": 3.6,
-    "policies_period_A_holdout": 0.59,
-    "oracle_period_A_holdout": 0.39,
-    "score_period_B_temporal": 3.35,
-    "policies_period_B_temporal": 0.56,
-    "oracle_period_B_temporal": 0.38,
-    "overlap_study": 1.01,
-    "points": 2.97,
-    "membership": 1.92,
-    "stage_simulate": 8.16,
-    "stage_ingest": 21.09,
-    "stage_features": 18.69,
-    "stage_train": 37.35,
-    "stage_evaluate": 128.29,
-    "train_component_models": 3.43,
-    "train_uplift_econml": 33.48
+    "eval_models_A": 0.75,
+    "eval_models_B": 0.64,
+    "eval_uplift_A": 2.95,
+    "eval_uplift_B": 2.99,
+    "score_period_A_holdout": 3.62,
+    "policies_period_A_holdout": 0.58,
+    "oracle_period_A_holdout": 0.4,
+    "score_period_B_temporal": 5.03,
+    "policies_period_B_temporal": 0.59,
+    "oracle_period_B_temporal": 0.4,
+    "ensemble_score_period_A_holdout": 24.61,
+    "ensemble_score_period_B_temporal": 20.37,
+    "overlap_study": 1.11,
+    "points": 3.11,
+    "membership": 1.93,
+    "stage_simulate": 8.54,
+    "stage_ingest": 21.77,
+    "stage_features": 23.21,
+    "stage_train": 52.01,
+    "stage_evaluate": 206.07,
+    "train_component_models": 3.47,
+    "train_uplift_econml": 33.84,
+    "train_bootstrap_models": 14.15
   }
 }
