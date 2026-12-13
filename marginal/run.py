@@ -18,11 +18,14 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from marginal import decide, ope, pipeline, programs, sim, uplift
+from marginal import decide, online, ope, pipeline, programs, sim, uplift
 from marginal import models as M
 from marginal.sim import ACTIONS, CREDIT, NONE_OF, PRODUCTS, TYPES
 
 ROOT = Path(__file__).resolve().parent.parent
+BOOTSTRAPS = 4  # extra component-model fits on 80% subsamples (with replacement, duplicates
+# straddle the isotonic calibration split and the models come out overconfident)
+KAPPAS = [0.0, 0.5, 1.0, 2.0]
 
 
 def _timed(timings: dict, name: str, fn, *a, **kw):
@@ -83,9 +86,12 @@ def stage_train(args) -> dict:
     t: dict = {}
     models, diag = _timed(t, "train_component_models", M.fit_all, train, cfg.label_day)
     learned = _timed(t, "train_uplift_econml", uplift.fit_all, train, PRODUCTS)
+    boot = _timed(t, "train_bootstrap_models", lambda: [
+        M.fit_all(train.sample(frac=0.8, random_state=s), cfg.label_day, seed=s)[0]
+        for s in range(1, BOOTSTRAPS + 1)])
     art = args.data.parent / "artifacts"
     art.mkdir(exist_ok=True)
-    joblib.dump({"models": models, "uplift": learned, "diag": diag}, art / "trained.joblib")
+    joblib.dump({"models": models, "uplift": learned, "diag": diag, "bootstrap": boot}, art / "trained.joblib")
     (art / "train_timings.json").write_text(json.dumps(t))
     return {"rows": len(train), **t}
 
@@ -217,6 +223,47 @@ def stage_evaluate(args) -> dict:
         res["policies"][name] = block
         if name == "period_A_holdout":
             sc_a, al_a, pols_a = sc, al, pols
+
+    # ---- winner's curse: score with every bootstrap fit, allocate on mean - kappa * sd.
+    # kappa is picked on period A, then tested on period B.
+    ens = [models] + art.get("bootstrap", [])
+    res["pessimistic"] = {}
+    for name, d, rows in [("period_A_holdout", hold_a, rows_a), ("period_B_temporal", hold_b, rows_b)]:
+        scs = _timed(t, f"ensemble_score_{name}", lambda d=d: [decide.score(d, m, up(best), best, args.gate, args.cooldown) for m in ens])
+        ok = np.isfinite(scs[0].profit)
+        P = np.stack([np.where(ok, s.profit, 0.0) for s in scs])
+        mean, sd, spend = P.mean(0), P.std(0, ddof=1), np.mean([s.spend for s in scs], axis=0)
+        block = {"models": len(ens), "mean_profit_sd_on_chosen": None}
+        for kap in KAPPAS:
+            al = decide.allocate(np.where(ok, mean - kap * sd, -np.inf), spend, budget_pu * len(d))
+            r = policy_truth(al.choice, truth, rows)
+            idx = np.arange(len(d))
+            block[f"kappa_{kap}"] = {"profit": r["net_profit_per_user"], "spend": r["incentive_spend_per_user"],
+                                     "spend_vs_budget": r["incentive_spend_per_user"] / budget_pu,
+                                     "predicted_profit": float(mean[idx, al.choice].mean()),
+                                     "declines_per_1k": r["declines_per_1k"]}
+            if kap == 0.0:
+                block["mean_profit_sd_on_chosen"] = float(sd[idx, al.choice].mean())
+        res["pessimistic"][name] = block
+    pa = res["pessimistic"]["period_A_holdout"]
+    res["pessimistic"]["kappa_chosen_on_A"] = max(KAPPAS, key=lambda k: pa[f"kappa_{k}"]["profit"])
+
+    # ---- online replay of period B: decisions day by day, outcomes landing late
+    sc_b = decide.score(hold_b, models, up(best), best, args.gate, args.cooldown)
+    day_b = ((hold_b["ts"] - sim.Config().start).dt.total_seconds() / 86400).to_numpy()
+    res["online_B"] = {}
+    for scen, cut in [("same_budget", None), ("budget_halved_from_day_135", (135.0, 0.5))]:
+        res["online_B"][scen] = {}
+        for vname, pace, recal in [("fixed_lambda", False, False), ("paced", True, False), ("recalibrated", False, True),
+                                   ("paced_recalibrated", True, True)]:
+            runs = [online.replay(sc_b, day_b, truth, rows_b, budget_pu, al_a.lam, args.gate, pace, recal, cut=cut, seed=s)
+                    for s in range(5)]
+            r = {k: float(np.mean([x[k] for x in runs])) for k in ("net_profit_per_user", "incentive_spend_per_user",
+                                                                    "spend_vs_budget", "declines_per_1k", "lambda_end")}
+            r["profit_range"] = [min(x["net_profit_per_user"] for x in runs), max(x["net_profit_per_user"] for x in runs)]
+            r["approval_by_partner_seed0"] = runs[0]["approval_by_partner"]
+            res["online_B"][scen][vname] = r
+    res["online_B"]["batch_allocation"] = res["policies"]["period_B_temporal"]["marginal"]["net_profit_per_user"]
 
     # ---- learner and knob sweeps, period A holdout
     budget_a = budget_pu * len(hold_a)
