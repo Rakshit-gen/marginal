@@ -41,6 +41,37 @@ def _landed(t: np.ndarray, now: float, max_delay: np.ndarray) -> np.ndarray:
     return np.clip(np.floor(now - t), 0, max_delay) / max_delay
 
 
+def spend_correction(action: np.ndarray, pred_spend: np.ndarray, paid: np.ndarray, hit: np.ndarray,
+                     frac: np.ndarray, k: float) -> np.ndarray:
+    """Per product: landed spend over the predicted spend expected to have landed
+    by now, shrunk toward 1 with k rupees of pseudo-spend. Per product because
+    short-delay products land first and would skew a pooled ratio."""
+    prod = PRODUCT_OF[action]
+    c = np.ones(len(PRODUCTS))
+    for j in range(len(PRODUCTS)):
+        m = prod == j
+        c[j] = (paid[m & hit].sum() + k) / ((pred_spend[m] * frac[m]).sum() + k)
+    return c
+
+
+def approval_scale(action: np.ndarray, applied: np.ndarray, approved: np.ndarray, hit: np.ndarray,
+                   p_ok_raw: np.ndarray, frac: np.ndarray, prior: float) -> np.ndarray:
+    """Per partner, as a multiplier per action column: landed approvals over the
+    approvals expected to have landed by now, shrunk toward 1."""
+    scale = np.ones(len(ACTIONS))
+    for cols in PARTNER_COLS.values():
+        m = cols[action] & applied
+        scale[cols] = (approved[m & hit].sum() + prior) / ((p_ok_raw[m] * frac[m]).sum() + prior)
+    return scale
+
+
+def resolve_lambda(sc_window: decide.Scores, scale: np.ndarray, gate: float, c: np.ndarray, target_pu: float) -> float:
+    """Exact allocation on recent candidates at the target spend per decision,
+    with spend corrected per product; its shadow price is tomorrow's lambda."""
+    pw, sw, _ = decide.reprice(sc_window, scale, gate)
+    return decide.allocate(pw, sw * c[PRODUCT_OF], target_pu * len(pw)).lam
+
+
 def replay(sc: decide.Scores, day: np.ndarray, truth: dict, rows: np.ndarray, budget_pu: float, lam0: float,
            gate: float, pace: bool, recalibrate: bool, cut: tuple[float, float] | None = None,
            window_days: float = 3.0, prior: float = 30.0, seed: int = 0) -> dict:
@@ -76,26 +107,14 @@ def replay(sc: decide.Scores, day: np.ndarray, truth: dict, rows: np.ndarray, bu
         frac = _landed(day[seen], now, DELAY[choice[seen]])
         hit = land[seen] <= now
         if pace and len(seen) < n:
-            # spend correction per product: short-delay products land first and would skew a pooled ratio
-            k = prior * budget_pu
-            prod = PRODUCT_OF[choice[seen]]
-            c = np.ones(len(PRODUCTS))
-            for j in range(len(PRODUCTS)):
-                m = prod == j
-                c[j] = (paid[seen][m & hit].sum() + k) / ((pred_spend[seen][m] * frac[m]).sum() + k)
-            committed = (c[prod] * pred_spend[seen]).sum()
+            c = spend_correction(choice[seen], pred_spend[seen], paid[seen], hit, frac, prior * budget_pu)
+            committed = (c[PRODUCT_OF[choice[seen]]] * pred_spend[seen]).sum()
             rest = np.flatnonzero(choice < 0)
             nxt = rest[np.floor(day[rest]) == np.floor(day[rest]).min()]
             target = allot[nxt].mean() * max(allot.sum() - committed, 0.0) / allot[rest].sum()
-            # re-solve the exact allocation on recent candidates, at the target spend per user
-            win = seen[day[seen] >= now - window_days]
-            pw, sw, _ = decide.reprice(_sub(sc, win), scale, gate)
-            lam = decide.allocate(pw, sw * c[PRODUCT_OF], target * len(win)).lam
+            lam = resolve_lambda(_sub(sc, seen[day[seen] >= now - window_days]), scale, gate, c, target)
         if recalibrate:
-            for cols in PARTNER_COLS.values():
-                m = cols[choice[seen]] & applied[seen]
-                expect = (p_ok_used[seen][m] * frac[m]).sum()
-                scale[cols] = (approved[seen][m & hit].sum() + prior) / (expect + prior)
+            scale = approval_scale(choice[seen], applied[seen], approved[seen], hit, p_ok_used[seen], frac, prior)
         lams.append(float(lam))
 
     k = choice
