@@ -1,0 +1,32 @@
+# Nightly batch run where Airflow is not available. The pipeline image adds
+# the [pipeline] extra and a JRE for Spark; it writes the new bundle to the
+# shared volume, and the API picks it up on its next rollout.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: marginal-retrain
+spec:
+  schedule: "30 1 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: retrain
+              image: marginal-pipeline:0.1.0
+              args: ["python", "-m", "marginal.run", "all", "--data", "/work/data", "--out", "/work/reports"]
+              resources:
+                requests: {cpu: "4", memory: 8Gi}
+                limits: {cpu: "8", memory: 12Gi}
+              volumeMounts:
+                - {name: work, mountPath: /work}
+          volumes:
+            - name: work
+              persistentVolumeClaim:
+                claimName: marginal-artifacts
