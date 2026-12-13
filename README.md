@@ -119,3 +119,36 @@ Normalised AUUC against true uplift (1 = oracle ranking, 0 = random) ranges from
 | Cancellation | 0.819 | 0.815 | mostly finds abusers |
 
 Label maturity: credit-card approvals take up to 30 days. Counting every period-A applicant on the label day gives an approval rate of 35.3%; the true rate is 46.1%. Training only on rows whose decision window has closed gives 46.6%. Personal loans: 33.1% naive, 35.8% true, 37.0% matured.
+
+### The approval gate is a risk control, not a guarantee
+
+The gate drops credit offers whose predicted approval is under 0.35. On period A it cuts declines from 20.1 to 15.1 per 1,000 users for ₹5.6 of profit per user. It works on predictions, and predictions on chosen offers run high: the allocator picks the offers the model is most optimistic about. On issuer_a, chosen offers had 0.71 predicted approval and 0.51 true. When lender_a tightens in period B, its true approval on chosen offers drops from 0.73 to 0.62 while the model still says 0.82. Input features barely move (the largest PSI between training and period B is 0.015), so feature drift monitoring alone would miss it. The API exports predicted and realised approval per partner, and `ApprovalBelowPrediction` fires when realised falls under 80% of predicted.
+
+### Off-policy evaluation
+
+Each target policy agrees with the logged action on only 4.7% to 6.4% of the 30,000 rows, and weights reach 282, so the effective sample is 619 to 981.
+
+| Policy | True value | IPS | Clipped IPS (50) | SNIPS | DM | DR (95% CI) |
+|---|---|---|---|---|---|---|
+| marginal | ₹397 | ₹330 | ₹314 | ₹320 | ₹493 | ₹317 (219 to 409) |
+| Uplift | ₹357 | ₹295 | ₹277 | ₹293 | ₹448 | ₹298 (209 to 414) |
+| Propensity | ₹342 | ₹294 | ₹281 | ₹293 | ₹411 | ₹288 (203 to 391) |
+| Random | ₹153 | ₹158 | ₹144 | ₹153 | ₹158 | ₹131 (69 to 197) |
+
+The direct method trusts the reward model, which overrates its own choices, and overstates marginal by 24%. The importance-weighted estimators run low here, and their intervals are wide enough to overlap between policies.
+
+Overlap study: the same 20,000 contexts re-logged 30 times under logging policies with different overlap, rewards drawn from the true distributions (true value ₹405):
+
+| Logging policy | Effective n | IPS bias / RMSE | Clipped IPS | SNIPS | DM | DR |
+|---|---|---|---|---|---|---|
+| Rules, sharpened (temperature 0.5) | 197 | −47 / 107 | −82 / 99 | −50 / 114 | 87 / 87 | −60 / 127 |
+| Rules as logged | 611 | −3 / 75 | −28 / 73 | −6 / 77 | 87 / 87 | −6 / 72 |
+| Rules + 1% uniform | 622 | 29 / 96 | −14 / 49 | 27 / 95 | 87 / 87 | 28 / 97 |
+| Rules + 10% uniform | 703 | 18 / 79 | −6 / 65 | 21 / 75 | 87 / 87 | 20 / 74 |
+| Fully uniform | 778 | −3 / 67 | −3 / 67 | −3 / 63 | 87 / 87 | −2 / 61 |
+
+As overlap shrinks, error grows for every weighted estimator. Clipping trades bias for lower variance and wins when weights are extreme. DM has the same bias whatever the logging, because it never looks at the weights.
+
+### Optimiser check
+
+On 3,000 users: greedy ₹1,479,547 in 0.03 s; OR-Tools GLOP LP bound ₹1,479,630 in 0.05 s; SCIP integer optimum ₹1,479,488 in 0.34 s. The greedy is 0.006% under the LP bound. It lands ₹58 above SCIP's answer because SCIP stops at its default 0.01% optimality gap. `tests/test_decide.py` checks greedy against both solvers on random instances at four budget levels.
