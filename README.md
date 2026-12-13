@@ -63,3 +63,59 @@ The incremental profit of an incentive is profit(a) minus profit of the same off
 | Monitoring | Prometheus alert rules, Grafana dashboard | `monitoring/` |
 
 Features are built for each impression from events strictly before it; `tests/test_pipeline.py` checks that an event at or after the decision time never leaks in. Training uses period A for 70% of users. Results are reported on the other 30% in period A, and on the same 30% in period B as a temporal holdout that sees the drift.
+
+## Results
+
+All numbers are from one run: `python -m marginal.run all --users 100000`, seed 7, on 2026-12-13, Apple M4 (10 cores, 16 GB). Values are true expected values from the simulator, per user on 30,000 held-out users, not estimates. The budget is set to what the old rules spent, ₹27.5 per user.
+
+### Five strategies, same users, same budget
+
+Temporal holdout (period B, after drift):
+
+| Strategy | Net profit / user | Incremental conversions / 1k | Incentive spend / user | Cost per incremental conversion | Regret vs oracle | Spend going to abusers |
+|---|---|---|---|---|---|---|
+| Old targeting rules (logged) | ₹124 | 34.6 | ₹26.8 | ₹775 | ₹530 | 6.5% |
+| Random | ₹153 | 34.7 | ₹31.9 | ₹918 | ₹501 | 6.5% |
+| Propensity (conversion probability) | ₹330 | 21.8 | ₹24.6 | ₹1,126 | ₹324 | 41.5% |
+| Uplift (incremental conversion) | ₹348 | 27.7 | ₹23.4 | ₹846 | ₹305 | 19.9% |
+| **marginal (incremental profit, budgeted)** | **₹376** | 34.7 | ₹29.0 | ₹837 | ₹277 | 10.3% |
+| Profit-aware uplift, no budget | ₹426 | 61.5 | ₹88.8 | ₹1,444 | ₹228 | 3.9% |
+| Oracle (true outcomes, same budget) | ₹654 | 35.9 | ₹27.5 | ₹765 | 0 | 0% |
+
+Period A holdout: marginal ₹397, uplift ₹357, propensity ₹342, random ₹153, old rules ₹133.
+
+What this shows:
+
+- At the same budget, marginal earns 8% more than uplift-on-conversions and 14% more than propensity targeting in the drifted period, and 3.0x the old rules.
+- Propensity targeting sends 41.5% of its incentive spend to abusers: they look like the most likely converters. Ranking by profit, with a cancellation model, cuts that to about 10%.
+- The unbudgeted profit policy earns more only by spending 3.2x the budget. Raising marginal's budget 4x reaches the same ₹458 (period A).
+- Most of the remaining regret is product and partner choice under ticket-size noise the features cannot see, not incentive targeting. The oracle knows each user's real loan ticket.
+- Realised spend runs about 5% over budget (₹29.0 vs ₹27.5) because predicted spend on chosen actions is optimistic.
+
+### Picking the uplift learner
+
+The learner is picked by realised profit on the period-A holdout, then checked on period B:
+
+| Learner | Period A | Period B |
+|---|---|---|
+| S-learner (LightGBM with arm as a feature) | ₹397 | ₹376 |
+| X-learner | ₹385 | ₹365 |
+| T-learner | ₹380 | ₹362 |
+| DR-learner | ₹372 | ₹358 |
+| DR-learner on the randomised slice only | ₹362 | ₹345 |
+
+The S-learner won on A and stayed ahead on B, so it serves. The DR-learner gets average effects closer to the truth (credit-card cashback: true 0.149, naive difference 0.154, DR 0.161, IPW 0.128), but its per-user ranking is noisier inside the allocator. The randomised-slice learner is unbiased by design but has a tenth of the data, and loses.
+
+Normalised AUUC against true uplift (1 = oracle ranking, 0 = random) ranges from −0.01 (personal-loan points, where the true effect is tiny) to 0.69 (fixed-deposit points). None of the learners separates the four response types well. For credit-card cashback, the DR-learner's mean prediction is 0.13 to 0.18 for every type, while the true effects are −0.07 (negative), 0.02 (sure), 0.03 (lost) and 0.34 (persuadable). The features carry only part of what decides a user's type.
+
+### Models
+
+| Model | Period A AUC | Period B AUC | Notes |
+|---|---|---|---|
+| Apply, per product (LightGBM) | 0.642 to 0.699 | 0.640 to 0.696 | ECE 0.010 to 0.038 |
+| Apply, logistic regression baseline | 0.664 to 0.704 | 0.665 to 0.697 | LightGBM does not beat it on this data |
+| Approval, personal loan | 0.789 | 0.795 | |
+| Approval, credit card | 0.748 | 0.779 | |
+| Cancellation | 0.819 | 0.815 | mostly finds abusers |
+
+Label maturity: credit-card approvals take up to 30 days. Counting every period-A applicant on the label day gives an approval rate of 35.3%; the true rate is 46.1%. Training only on rows whose decision window has closed gives 46.6%. Personal loans: 33.1% naive, 35.8% true, 37.0% matured.
