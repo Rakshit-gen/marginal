@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: marginal
+    type: file
+    options:
+      path: ${MARGINAL_HOME}/monitoring/grafana/dashboards
