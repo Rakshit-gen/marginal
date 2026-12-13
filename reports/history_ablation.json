@@ -1,0 +1,18 @@
+{
+  "no_history_period_A_rows": {
+    "period_A_holdout": 379.7058804254382,
+    "period_B_temporal": 366.90980281202604
+  },
+  "history_features_period_A_rows": {
+    "period_A_holdout": 394.6521654527951,
+    "period_B_temporal": 398.1705130594792
+  },
+  "history_features_all_rounds": {
+    "period_A_holdout": 422.82146377468183,
+    "period_B_temporal": 428.7894841808617
+  },
+  "true_types_period_A_rows": {
+    "period_A_holdout": 521.6872525610165,
+    "period_B_temporal": 517.8507231880968
+  }
+}
