@@ -77,6 +77,15 @@ def membership_analysis(prog: pd.DataFrame, truth: pd.DataFrame, feats: pd.DataF
             "ci95": _ci(profit[s], ctrl),
             "true_incremental_profit_per_offer_90d": float(true_profit.mean()),
         })
+    # power: users per arm to detect each arm vs control at 80% power, alpha 0.05 two-sided,
+    # with the observed variances and the planted true effect; and the smallest effect
+    # the current sample can detect.
+    z = 1.96 + 0.8416
+    for r in arms:
+        var = profit[(w["price_arm"] == r["arm"]).to_numpy()].var(ddof=1) + ctrl.var(ddof=1)
+        eff = r["true_incremental_profit_per_offer_90d"]
+        r["min_detectable_effect"] = float(z * np.sqrt(var / r["n"]))
+        r["n_per_arm_for_80pct_power"] = int(np.ceil(z**2 * var / eff**2)) if eff else None
     best_est = max(arms, key=lambda r: r["incremental_profit_per_offer_90d"])["arm"]
     best_true = max(arms, key=lambda r: r["true_incremental_profit_per_offer_90d"])["arm"]
 
