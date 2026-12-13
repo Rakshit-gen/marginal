@@ -60,6 +60,9 @@ class Scores:
     p_conv: np.ndarray | None = None
     p_approve: np.ndarray | None = None
     rev: np.ndarray | None = None
+    keep: np.ndarray | None = None  # 1 - P(cancel)
+    cost: np.ndarray | None = None  # expected incentive paid per conversion
+    ok: np.ndarray | None = None  # eligibility before the approval gate
 
     @property
     def inc_profit(self) -> np.ndarray:
@@ -144,7 +147,19 @@ def score(X: pd.DataFrame, models: Models, uplift: dict | None, learner: str = "
     profit = p_conv * (keep * rev - red * face) - p_app * (1 - p_ok) * REJECTION_PENALTY
     spend = p_conv * red * face
     ok = allowed(X, p_ok, gate, cooldown_days)
-    return Scores(np.where(ok, profit, -np.inf), spend, p_app, p_conv, p_ok, rev)
+    return Scores(np.where(ok, profit, -np.inf), spend, p_app, p_conv, p_ok, rev, keep, red * face,
+                  allowed(X, p_ok, 0.0, cooldown_days))
+
+
+def reprice(sc: Scores, approve_scale: np.ndarray, gate: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Profit and spend again with approval multiplied per action column (a partner
+    recalibration), and the gate applied to the corrected approval."""
+    p_ok = np.clip(sc.p_approve * approve_scale, 0.0, 1.0)
+    conv = sc.p_apply * p_ok
+    profit = conv * (sc.keep * sc.rev - sc.cost) - sc.p_apply * (1 - p_ok) * REJECTION_PENALTY
+    credit = np.array([a[0] in CREDIT for a in ACTIONS])
+    ok = sc.ok & ~(credit & (p_ok < gate))
+    return np.where(ok, profit, -np.inf), conv * sc.cost, p_ok
 
 
 # ---------------------------------------------------------------- allocation
